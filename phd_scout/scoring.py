@@ -1,7 +1,7 @@
 """Score listings against profile.md via the Claude API.
 
-Contract (per CLAUDE.md): send the full ``profile.md`` rubric plus one listing to
-the model and get back structured JSON. The model returns the two score axes, the
+Send the rubric (``profile.md`` minus its ``## Search config``) plus one listing
+to the model and get back structured JSON. The model returns the two score axes, the
 robustness forms, an in-core-domain flag, and a justification; the §3 surfacing
 decision is computed *here* (``decide_surface``) so the threshold logic lives in
 one editable place rather than being delegated to the model.
@@ -9,17 +9,16 @@ one editable place rather than being delegated to the model.
 This module is domain-agnostic: what counts as "in the core domain", which
 robustness forms exist, and what the axes mean all live in ``profile.md``, not
 here. Retune the search by editing the profile, not this file (the surfacing
-thresholds in ``decide_surface`` are the one exception, per the contract).
+thresholds in ``decide_surface`` are the one exception).
 
 The model output is parsed defensively — fenced ```json blocks are stripped and
 malformed output is skipped (returns ``None``), never raised — so one bad
 response can't crash a run.
 
 We deliberately use prompt-and-parse rather than the API's structured-outputs
-mode: the rubric is sent as-is and the parser tolerates fences/garbage, matching
-the locked scoring contract. A refusal or a response cut off at ``max_tokens`` is
-treated like malformed output: that listing fails (and is retried next run, see
-``state.record_outcomes``) without affecting the rest.
+mode, so the parser can tolerate fences/garbage. A refusal or a response cut off
+at ``max_tokens`` is treated like malformed output: that listing fails (and is
+retried next run, see ``state.record_outcomes``) without affecting the rest.
 """
 
 from __future__ import annotations

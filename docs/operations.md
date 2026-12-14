@@ -13,8 +13,9 @@ pre-commit install                     # ruff hooks (enforced locally + in CI)
 cp profile.template.md profile.md      # then edit with your research interests
 ```
 
-`profile.md` is gitignored — it holds your personal positioning and is the single source of
-truth for scoring (rubric, axes, thresholds). Retuning the search is a one-file edit here.
+`profile.md` is gitignored — it holds your personal positioning and drives scoring (rubric,
+axes, geography, known labs, search keywords). The §3 surfacing thresholds and the role filter
+are mirrored in code (`scoring.decide_surface`, `scoring.OMIT_POSITION_TYPES`).
 
 ## 2. GitHub Actions secrets
 
@@ -42,7 +43,8 @@ scoring against the old rubric:
 
 ## 3. Running locally
 
-Local runs read the same env vars from a `.envrc` file (gitignored, loaded via `python-dotenv`):
+Local runs read the same env vars from a `.envrc` file (gitignored), exported by
+[direnv](https://direnv.net/) when you `cd` into the repo (`export` each line, then `direnv allow`):
 
 ```
 ANTHROPIC_API_KEY=...
@@ -76,8 +78,8 @@ should always be used with `--limit`.
 sample with each and compare which listings come out `SURFACE`:
 
 ```shell
-uv run python -m phd_scout --score --limit 30 > sonnet.txt
-uv run python -m phd_scout --score --limit 30 --model claude-haiku-5-5 > haiku.txt
+uv run python -m phd_scout --score --limit 30 > haiku.txt
+uv run python -m phd_scout --score --limit 30 --model claude-sonnet-5-5 > sonnet.txt
 ```
 
 The sample is the same as long as nothing new was posted between the two runs. To switch,
@@ -100,20 +102,20 @@ secret → run the monitor → publish the state snapshot as an artifact.
 gh run watch                             # live step-by-step status (✓/∗), not log contents
 gh run view <run-id> --web               # open in browser — the UI streams step logs live
 gh run view <run-id> --log               # full logs (after the run finishes)
-gh run view <run-id> --log | grep -i listing   # e.g. the "N listings found" line
+gh run view <run-id> --log | grep pipeline:   # the "N new / scored / surfaced" summary lines
 ```
 
 - **Watch logs while a run is in progress:** use the **web UI** (`--web`) and expand the
   running step — the CLI `--log` only populates once a step completes.
-- **First CI run surfaces a lot.** The cache starts empty, so run #1 treats every listing as
-  new and emails a large one-time digest. Dedup kicks in from run #2. To confirm dedup, trigger
-  a second run and check that it surfaces nothing new.
+- **First CI runs surface a lot.** With an empty cache (or newly added boards) every listing
+  looks new; at most 150 are scored per run and the rest are deferred, so the backlog drains over
+  the first few runs. After that, digests contain only genuinely new listings.
 
 ## 6. State management (dedup)
 
 `seen.json` is **gitignored** and lives in the **GitHub Actions cache**, not in the repo — this
 keeps the public repo a clean tool with no personal search data. It holds
-`{"seen": [ids...], "failures": {id: attempts}}` (an older plain-array file still loads):
+`{"seen": [ids...], "failures": {id: attempts}}`:
 
 - A listing becomes **seen** only after a final outcome: it was scored (matched or not), or a
   fetcher's prefilter skipped it (e.g. an Inria internship).
@@ -138,8 +140,9 @@ gh run download <run-id> -n seen-json   # fetch the state snapshot for a run
 
 ## 7. Updating the search
 
-Edit `profile.md` (rubric, axes, §3 thresholds, §6b position types, §7 geography, §8 known
-labs — all defined there, not in code). The search **keywords** for keyword-driven boards
+Edit `profile.md` (rubric, axes, §7 geography, §8 known labs). The §3 thresholds and role
+filtering are mirrored in code (`scoring.decide_surface`, `scoring.OMIT_POSITION_TYPES`) — change
+both if you retune them. The search **keywords** for keyword-driven boards
 (jobs.ac.uk, AcademicTransfer) live in its optional `## Search config` section as a JSON
 block — see `profile.template.md`. That section is stripped before the profile is sent to the
 model; without it the code falls back to generic defaults. Then **re-upload the secret** so CI

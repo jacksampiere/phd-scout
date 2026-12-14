@@ -14,19 +14,19 @@ from phd_scout.sources import FINDAPHD_SEARCH, MANUAL_CHECK_LINKS, SourceReport
 
 def _rec(**overrides) -> dict:
     base = {
-        "title": "PhD in ML for physiological signals",
+        "title": "PhD in ML for robotics",
         "url": "https://example.org/job/1",
-        "source": "jobsacuk",
+        "source": "jobs.ac.uk",
         "date": "2026-06-20",
         "domain_fit": 4,
         "robustness": 3,
         "in_core_domain": True,
-        "robustness_forms": ["hard-to-acquire data / access as a moat"],
+        "robustness_forms": ["example form"],
         "location": "United Kingdom",
         "geo_out_of_scope": False,
         "known": None,
         "position_type": "phd",
-        "justification": "Strong biosignal SSL fit.",
+        "justification": "Strong methods fit.",
         "surface": True,
     }
     base.update(overrides)
@@ -34,7 +34,7 @@ def _rec(**overrides) -> dict:
 
 
 def test_format_digest_renders_known_geo_and_findaphd() -> None:
-    known = _rec(title="Wearables PhD", known="Oxford — Wearables Group")
+    known = _rec(title="Robotics PhD", known="Example University — Robotics Lab")
     flagged = _rec(title="ML PhD abroad", geo_out_of_scope=True, location="Singapore")
     subject, text, html = digest.format_digest(
         [known, flagged], today=date(2026, 6, 30)
@@ -44,7 +44,7 @@ def test_format_digest_renders_known_geo_and_findaphd() -> None:
 
     # §8: known listings are surfaced and tagged, not suppressed.
     assert "[KNOWN]" in text
-    assert "Oxford — Wearables Group" in text
+    assert "Example University — Robotics Lab" in text
     assert "KNOWN" in html  # the HTML badge
 
     # §7: out-of-scope geography is flagged (with the location), never filtered.

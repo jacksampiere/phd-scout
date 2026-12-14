@@ -1,13 +1,12 @@
 """Entry point: ``python -m phd_scout [--dry-run | --score | --preview | --send-test]``.
 
-Diagnostic ladder (per CLAUDE.md's diagnostics-before-automation working style):
-``--dry-run`` fetches and prints new listings plus a per-source health table (no
-API, no email, no state write), ``--score`` prints scores for a sample (API, no
-email/state), ``--send-test`` emails a synthetic digest (SMTP only, no API),
-``--preview`` renders the digest without sending or touching state, and the
-default no-flag run is the full pipeline: fetch → dedup → score → email →
-update ``seen.json``. ``--source`` restricts any of these to named boards;
-``--model`` overrides the scoring model (e.g. to compare Haiku vs Sonnet).
+Modes, cheapest first: ``--dry-run`` fetches and prints new listings plus a
+per-source health table (no API, no email, no state write); ``--score`` prints
+scores for a sample (API, no email/state); ``--send-test`` emails a synthetic
+digest (SMTP only, no API); ``--preview`` renders the digest without sending or
+touching state; and the default no-flag run is the full pipeline: fetch → dedup
+→ score → email → update ``seen.json``. ``--source`` restricts any of these to
+named boards; ``--model`` overrides the scoring model (e.g. to compare models).
 """
 
 from __future__ import annotations
@@ -206,17 +205,18 @@ def _send_test() -> None:
     """
     sample = [
         {
-            "title": "TEST — PhD in self-supervised learning for physiological signals",
+            "title": "TEST — PhD in machine learning",
             "url": "https://example.org/test-listing",
             "source": "send-test",
             "date": "2026-06-30",
             "domain_fit": 5,
             "robustness": 4,
             "in_core_domain": True,
-            "robustness_forms": ["hard-to-acquire data / access as a moat"],
+            "robustness_forms": ["example form"],
             "location": "United Kingdom",
             "geo_out_of_scope": False,
             "known": None,
+            "position_type": "phd",
             "justification": "Synthetic listing sent by --send-test to check delivery.",
         }
     ]
@@ -247,13 +247,15 @@ def main() -> None:
         prog="phd_scout",
         description="Scout PhD opportunities and email a scored digest of matches.",
     )
-    parser.add_argument(
+    # The run modes are alternatives; with none, the full pipeline runs.
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--dry-run",
         action="store_true",
         help="Fetch and print new listings plus a per-source health table; "
         "no scoring, email, or state write.",
     )
-    parser.add_argument(
+    mode.add_argument(
         "--score",
         action="store_true",
         help="Fetch, score new listings against profile.md, and print scores. "
@@ -278,13 +280,13 @@ def main() -> None:
         default=None,
         help=f"Override the scoring model (default {scoring.SCORING_MODEL}).",
     )
-    parser.add_argument(
+    mode.add_argument(
         "--preview",
         action="store_true",
         help="Run the full pipeline but print the digest instead of sending it; "
         "sends no email and does not update seen.json.",
     )
-    parser.add_argument(
+    mode.add_argument(
         "--send-test",
         action="store_true",
         help="Send one synthetic digest to verify Gmail SMTP. No fetch or scoring.",

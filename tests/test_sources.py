@@ -1,7 +1,7 @@
 """Offline tests for the fetchers — no network.
 
 ``sources._get`` is replaced by a fake that serves small HTML snippets modeled on
-each board's real markup (captured 2026-12-13), keyed by URL. Unknown URLs return
+each board's real markup, keyed by URL. Unknown URLs return
 None, exactly like a failed request.
 """
 
@@ -98,7 +98,7 @@ def test_euraxess_warns_when_r1_filter_is_ignored(monkeypatch) -> None:
 
 
 def test_euraxess_stops_when_pages_repeat(monkeypatch) -> None:
-    # Observed live: the site ignored the page number and served page 0 again.
+    # The site has been seen ignoring the page number and re-serving page 0.
     same = _euraxess_page(_euraxess_card(9), _euraxess_card(8))
     pages = {sources.EURAXESS_SEARCH.format(page=p): same for p in range(15)}
     hits = _serve(monkeypatch, pages)

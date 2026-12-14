@@ -5,6 +5,9 @@ on:
     - cron: "0 15 * * *"    # daily 15:00 UTC (~7 AM PST / 8 AM PDT)
   workflow_dispatch:          # manual trigger for testing
 
+permissions:
+  contents: read              # read-only token; state lives in the cache, not git
+
 concurrency:
   group: phd-scout-digest     # never let two runs race the cache
   cancel-in-progress: false
@@ -16,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: astral-sh/setup-uv@v4      # mirror ci.yml exactly
+      - uses: astral-sh/setup-uv@v4
         with:
           python-version: "3.12"
 

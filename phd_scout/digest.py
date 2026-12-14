@@ -1,8 +1,8 @@
 """Render scored listings into an email digest and send it via Gmail SMTP.
 
-Stage 3. Input is the list of *surfaced* scored records (``surface`` True) that
+Input is the list of *surfaced* scored records (``surface`` True) that
 ``scoring.score_listing`` produces; output is a subject + plaintext + HTML body,
-sent to the configured recipient over Gmail SMTP (app password, per CLAUDE.md).
+sent to the configured recipient over Gmail SMTP (app password).
 
 This module is domain-agnostic on purpose — it knows nothing about specific labs
 or countries. The §7 (geography) and §8 (already-aware-of) judgments are made in

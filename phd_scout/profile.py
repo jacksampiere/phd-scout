@@ -6,7 +6,7 @@ with an optional ``## Search config`` section holding a fenced JSON block, e.g.:
     ## Search config
 
     ```json
-    {"keywords": ["machine learning", "computational biology"]}
+    {"keywords": ["machine learning", "robotics"]}
     ```
 
 That section configures the *fetchers* (which search terms keyword-driven boards

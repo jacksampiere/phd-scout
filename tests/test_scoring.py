@@ -1,10 +1,10 @@
 """Offline tests for scoring's pure logic — no API, no network, no mocking.
 
-Covers the two pieces of scoring that live in code (not the model): the §3
-surfacing decision (``decide_surface``), the defensive JSON parser
-(``parse_response``), and the fatal-vs-skip error classifier
-(``_raise_if_fatal``). The model call itself is not tested here — it needs a
-live API and belongs to manual calibration, not the offline suite.
+Covers the scoring logic that lives in code, not the model: the §3 surfacing
+decision (``decide_surface``), the position-type filter
+(``is_eligible_position``), the defensive JSON parser (``parse_response``), and
+the fatal-vs-skip error classifier (``_raise_if_fatal``). The model call itself
+is not tested here — it needs a live API and belongs to manual calibration.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def test_decide_surface_covers_both_section3_rules() -> None:
     # Rule 2 — novel robustness form worth learning from: B>=4 AND in core domain.
     assert scoring.decide_surface(domain_fit=1, robustness=4, in_core_domain=True)
 
-    # Clear skip — high robustness but OUTSIDE the core (biomedical) domain, so
+    # Clear skip — high robustness but OUTSIDE the core domain, so
     # rule 2's gate blocks it and nothing else clears.
     assert not scoring.decide_surface(domain_fit=2, robustness=4, in_core_domain=False)
     # Clear skip — nothing reaches any threshold.
@@ -55,13 +55,13 @@ def test_is_eligible_position_omits_faculty_and_other() -> None:
 def test_parse_response_handles_clean_fenced_and_garbage() -> None:
     payload = (
         '{"domain_fit": 4, "robustness": 3, '
-        '"robustness_forms": ["hard-to-acquire data / access as a moat"], '
-        '"in_core_domain": true, "justification": "Strong biosignal SSL fit."}'
+        '"robustness_forms": ["example form"], '
+        '"in_core_domain": true, "justification": "Strong methods fit."}'
     )
     clean = scoring.parse_response(payload)
     assert clean is not None
     assert clean["domain_fit"] == 4
-    assert clean["robustness_forms"] == ["hard-to-acquire data / access as a moat"]
+    assert clean["robustness_forms"] == ["example form"]
     assert clean["in_core_domain"] is True
 
     # A ```json fenced block parses identically to the bare object.

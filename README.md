@@ -6,7 +6,7 @@ Automated scouting for PhD opportunities — built to surface positions and labs
 
 **Rolling monitor.** A daily GitHub Actions job fetches new PhD listings from job
 boards, scores each against a research-interest rubric using the Claude API, and emails a short digest of only the matches — each with its scores, a one-line justification, and which
-robustness property it exhibits. New listings only; nothing already seen.
+form of the profile's organizing criterion it exhibits. New listings only; nothing already seen.
 
 Boards crawled: EURAXESS (PhD-level), jobs.ac.uk, Nature Careers, ETH Zurich, ELLIS, Inria, and
 AcademicTransfer (partial). FindAPhD and Academic Positions block automated access, so each
@@ -24,8 +24,8 @@ GitHub Actions (daily cron, daily.yml)
        └─ digest.py    email a digest of matches (Gmail SMTP)
 ```
 
-Scoring is driven entirely by `profile.md` — the rubric, axes, and thresholds all live there.
-Retuning the search is a one-file edit.
+Scoring is driven by `profile.md` — the rubric, axes, geography and search keywords live there;
+the surfacing thresholds are mirrored in one function (`scoring.decide_surface`).
 
 ## Setup
 

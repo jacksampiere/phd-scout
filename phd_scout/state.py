@@ -13,7 +13,7 @@ File format::
 
     {"seen": ["id", ...], "failures": {"id": attempts, ...}}
 
-A legacy plain JSON array (the pre-retry format) still loads as the seen-set.
+A legacy plain JSON array of ids still loads as the seen-set.
 Reads are defensive: a missing or malformed file degrades to empty state (logged)
 rather than crashing the run — worst case is a one-off duplicate.
 """

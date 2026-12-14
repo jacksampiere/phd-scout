@@ -29,6 +29,7 @@ def harness(monkeypatch, tmp_path):
     # The pipeline calls load_state()/save_state() with their default path;
     # point both at tmp_path.
     real_load, real_save = state.load_state, state.save_state
+    h["load"] = lambda: real_load(h["state_path"])
     monkeypatch.setattr(state, "load_state", lambda: real_load(h["state_path"]))
     monkeypatch.setattr(state, "save_state", lambda st: real_save(st, h["state_path"]))
     monkeypatch.setattr(scoring, "load_profile", lambda: "rubric")
@@ -49,9 +50,6 @@ def harness(monkeypatch, tmp_path):
     return h
 
 
-_real_load = state.load_state
-
-
 def _ok(name: str, n: int) -> sources.SourceReport:
     return sources.SourceReport(name, "ok", n, n)
 
@@ -64,7 +62,7 @@ def test_failed_listings_are_retried_not_marked_seen(harness) -> None:
     harness["fail_ids"] = {"flaky"}
     main._run_pipeline(preview=False)
 
-    st = _real_load(harness["state_path"])
+    st = harness["load"]()
     assert st.seen == {"good", "dull"}  # finished outcomes only
     assert st.failures == {"flaky": 1}  # retried next run
     assert len(harness["sent"]) == 1  # one match → email
@@ -74,7 +72,7 @@ def test_failed_listings_are_retried_not_marked_seen(harness) -> None:
     harness["sent"].clear()
     main._run_pipeline(preview=False)
     assert harness["scored_calls"][-1] == ["flaky"]
-    assert _real_load(harness["state_path"]).seen == {"good", "dull", "flaky"}
+    assert harness["load"]().seen == {"good", "dull", "flaky"}
     assert harness["sent"] == []  # no match, no alert → no email
 
 
@@ -85,14 +83,14 @@ def test_prefiltered_listings_are_seen_without_scoring(harness) -> None:
     harness["reports"] = [_ok("Inria", 1)]
     main._run_pipeline(preview=False)
     assert harness["scored_calls"] == []
-    assert _real_load(harness["state_path"]).seen == {"intern"}
+    assert harness["load"]().seen == {"intern"}
 
 
 def test_cap_defers_extra_listings_to_later_runs(harness) -> None:
     harness["listings"] = {"Src": [{"id": f"j{i}"} for i in range(5)]}
     harness["reports"] = [_ok("Src", 5)]
     main._run_pipeline(preview=False, limit=2)
-    st = _real_load(harness["state_path"])
+    st = harness["load"]()
     assert st.seen == {"j0", "j1"} and st.failures == {}  # rest untouched
 
 

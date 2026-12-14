@@ -20,13 +20,14 @@ keyword's request failed, page cap hit) are recorded with ``ctx.warn``.
 ``fetch_all`` catches everything per source, so one bad board never crashes the
 run, and returns a ``SourceReport`` per source for the digest's health section.
 
-Live-verified 2026-12-13:
+Board notes (last verified live 2026-12-13):
   - Nature Careers: RSS; ignores query params and returns the latest ~20 jobs
     globally, so downstream scoring does all filtering.
   - EURAXESS: search HTML is keyword-blind, but the researcher-profile facet
-    (R1 = First Stage Researcher) filters server-side, and ``page=N`` paginates
-    newest-first (10/page). Research-field facets are unreliable (often silently
-    ignored), so only R1 is used. Detail pages carry schema.org JobPosting JSON-LD.
+    (R1 = First Stage Researcher) filters server-side when honoured (the fetcher
+    warns when it isn't), and ``page=N`` paginates newest-first (10/page).
+    Research-field facets are unreliable (often silently ignored), so only R1
+    is used. Detail pages carry schema.org JobPosting JSON-LD.
   - jobs.ac.uk: RSS is defunct; the search page server-renders 25 results/page.
     ``sortOrder=1`` sorts by date placed (the default is relevance, which can
     bury new jobs); ``startIndex`` paginates. Detail pages carry JobPosting JSON-LD.
@@ -357,8 +358,8 @@ def fetch_euraxess(ctx: FetchContext) -> list[dict]:
     Pages stop once a whole page is already seen (or at ``EURAXESS_MAX_PAGES``),
     then each unseen job is enriched from its detail page's JSON-LD. If a page
     brings no listings earlier pages didn't already have, the site is ignoring
-    the page number (observed 2026-12-13, alongside an ignored R1 filter), so
-    paging stops with a warning instead of re-fetching the same page.
+    the page number, so paging stops with a warning instead of re-fetching the
+    same page.
     """
     listings: list[dict] = []
     collected: set[str] = set()

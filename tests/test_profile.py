@@ -13,7 +13,7 @@ Rubric text the model needs.
 ## Search config
 
 ```json
-{"keywords": ["graph learning", " protein design ", ""]}
+{"keywords": ["graph learning", " climate modelling ", ""]}
 ```
 
 ## 9. Notes
@@ -32,7 +32,7 @@ def test_rubric_strips_only_the_search_config_section() -> None:
 def test_search_config_parses_and_cleans_keywords() -> None:
     assert profile.search_config(PROFILE)["keywords"] == [
         "graph learning",
-        "protein design",
+        "climate modelling",
     ]
 
 
