@@ -12,8 +12,11 @@ the reasoning step from ``profile.md`` and arrive on each record as ``known``,
 - ``known`` set → surface anyway, tagged ``[KNOWN]`` (§8).
 - ``geo_out_of_scope`` true → advisory geography flag, not a filter (§7).
 
-Every digest also carries a manual-check nudge for FindAPhD, which is
-Cloudflare-blocked and cannot be crawled from CI (see ``sources.fetch_findaphd``).
+Every digest also carries manual-check links for the boards that can't be
+crawled from CI (``sources.MANUAL_CHECK_LINKS``), and — when something needs
+attention — a "Source health" section built by ``health_issues``. A run with
+health *alerts* sends a digest even with zero matches, so a broken run never
+looks like a quiet day.
 
 Formatting is pure and offline-testable; only ``send_digest`` touches the network.
 """
@@ -27,7 +30,7 @@ import smtplib
 from datetime import date
 from email.message import EmailMessage
 
-from phd_scout.sources import FINDAPHD_SEARCH
+from phd_scout.sources import MANUAL_CHECK_LINKS, SourceReport
 
 logger = logging.getLogger(__name__)
 
@@ -64,22 +67,86 @@ def _sort_key(listing: dict) -> tuple[int, int, int]:
     )
 
 
-def _findaphd_reminder_text() -> str:
+def health_issues(
+    reports: list[SourceReport], score_failed: int = 0, score_attempted: int = 0
+) -> tuple[list[str], list[str]]:
+    """Summarize a run's health as ``(alerts, notes)``.
+
+    Alerts are worth an email on their own: a source that errored or returned
+    nothing, or at least half of the scoring calls failing. Notes (partial
+    request failures, page caps, ignored filters, a few scoring failures) only
+    ride along when an email goes out anyway; they are always in the logs.
+    """
+    alerts: list[str] = []
+    notes: list[str] = []
+    for r in reports:
+        if r.status in ("error", "empty"):
+            alerts.append(f"{r.name}: {r.status} — {r.detail}")
+        for w in r.warnings:
+            notes.append(f"{r.name}: {w}")
+    if score_failed:
+        msg = (
+            f"Scoring: {score_failed}/{score_attempted} listing(s) failed "
+            "(they are retried on the next runs)"
+        )
+        if score_failed * 2 >= score_attempted:
+            alerts.append(msg)
+        else:
+            notes.append(msg)
+    return alerts, notes
+
+
+def _health_text(alerts: list[str], notes: list[str]) -> str:
+    if not alerts and not notes:
+        return ""
+    lines = ["Source health — needs a look:"] if alerts else ["Source health notes:"]
+    lines += [f"  ⚠ {a}" for a in alerts] + [f"  · {n}" for n in notes]
+    if alerts:
+        lines.append(
+            "  (One bad day is usually transient. If a source stays broken for "
+            "several runs, its fetcher needs fixing.)"
+        )
+    return "\n".join(lines)
+
+
+def _health_html(alerts: list[str], notes: list[str]) -> str:
+    if not alerts and not notes:
+        return ""
+    title = "Source health — needs a look" if alerts else "Source health notes"
+    items = [f'<li style="color:#b00;">{html.escape(a)}</li>' for a in alerts] + [
+        f'<li style="color:#555;">{html.escape(n)}</li>' for n in notes
+    ]
+    hint = (
+        '<div style="color:#555;font-size:12px;">One bad day is usually transient. '
+        "If a source stays broken for several runs, its fetcher needs fixing.</div>"
+        if alerts
+        else ""
+    )
     return (
-        "Reminder: FindAPhD can't be crawled automatically (Cloudflare-blocked), "
-        "so check it by hand:\n"
-        f"  {FINDAPHD_SEARCH}"
+        '<div style="border:1px solid #f0c36d;background:#fff8e5;padding:8px 12px;'
+        'margin:0 0 20px 0;font-size:13px;">'
+        f"<strong>{title}</strong>"
+        f'<ul style="margin:6px 0;padding-left:18px;">{"".join(items)}</ul>'
+        f"{hint}</div>"
     )
 
 
-def _findaphd_reminder_html() -> str:
-    url = html.escape(FINDAPHD_SEARCH, quote=True)
+def _manual_check_text() -> str:
+    lines = ["Reminder: these boards can't be crawled automatically — check by hand:"]
+    lines += [f"  {name}: {url}" for name, url in MANUAL_CHECK_LINKS.items()]
+    return "\n".join(lines)
+
+
+def _manual_check_html() -> str:
+    links = " · ".join(
+        f'<a href="{html.escape(url, quote=True)}">{html.escape(name)}</a>'
+        for name, url in MANUAL_CHECK_LINKS.items()
+    )
     return (
         '<p style="color:#555;font-size:13px;border-top:1px solid #ddd;'
         'padding-top:12px;margin-top:24px;">'
-        "Reminder: FindAPhD can't be crawled automatically (Cloudflare-blocked), "
-        f'so check it by hand: <a href="{url}">{html.escape(FINDAPHD_SEARCH)}</a>.'
-        "</p>"
+        "Reminder: these boards can't be crawled automatically — check by hand: "
+        f"{links}.</p>"
     )
 
 
@@ -163,33 +230,45 @@ def _listing_html(listing: dict) -> str:
 
 
 def format_digest(
-    listings: list[dict], today: date | None = None
+    listings: list[dict],
+    today: date | None = None,
+    alerts: list[str] | None = None,
+    notes: list[str] | None = None,
 ) -> tuple[str, str, str]:
     """Render surfaced listings into ``(subject, text_body, html_body)``.
 
     ``listings`` should already be the surfaced, new records — this function does
     not re-apply the surface decision or dedup, it only presents. Listings are
-    sorted strongest-first. Always appends the FindAPhD manual-check reminder.
+    sorted strongest-first. ``alerts``/``notes`` (from ``health_issues``) add a
+    "Source health" section; alerts also flag the subject line. Always appends
+    the manual-check links.
     """
     today = today or date.today()
+    alerts = alerts or []
+    notes = notes or []
     n = len(listings)
     plural = "es" if n != 1 else ""
     subject = f"PhD Scout — {n} new match{plural} — {today.isoformat()}"
+    if alerts:
+        subject += " — ⚠ source problems"
     ordered = sorted(listings, key=_sort_key)
 
+    health_text = _health_text(alerts, notes)
     text_body = "\n\n".join(
-        [f"{n} new match{plural} scored to surface:"]
+        ([health_text] if health_text else [])
+        + [f"{n} new match{plural} scored to surface:"]
         + [_listing_text(item) for item in ordered]
-        + ["\n" + _findaphd_reminder_text()]
+        + ["\n" + _manual_check_text()]
     )
 
     html_items = "\n".join(_listing_html(item) for item in ordered)
     html_body = (
         '<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;'
         'max-width:680px;">'
+        f"{_health_html(alerts, notes)}"
         f'<h2 style="font-size:17px;">{n} new match{plural} scored to surface</h2>'
         f"{html_items}"
-        f"{_findaphd_reminder_html()}"
+        f"{_manual_check_html()}"
         "</div>"
     )
     return subject, text_body, html_body

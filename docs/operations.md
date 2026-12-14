@@ -55,14 +55,33 @@ Staged flags, cheapest → most complete:
 
 | Command | What it does |
 | --- | --- |
-| `uv run python -m phd_scout --dry-run` | Fetch and print raw listings per source. No scoring, no email, no state. |
-| `uv run python -m phd_scout --score [--limit N]` | Fetch + score against `profile.md`, print scores + justifications. No email, no state. `--limit` caps how many are scored (sampled across sources). |
+| `uv run python -m phd_scout --dry-run` | Fetch and print **new** listings per source, then a **source health table** (parsed / new / skipped / status / notes). No API calls, no email, no state write. |
+| `uv run python -m phd_scout --score [--limit N] [--model ID]` | Fetch + score new listings against `profile.md`, print scores + justifications. No email, no state. `--limit` caps how many are scored (sampled across sources); `--model` overrides the scoring model. |
 | `uv run python -m phd_scout --preview [--limit N]` | Full pipeline, but **print** the digest instead of sending. No email, no state write. |
 | `uv run python -m phd_scout --send-test` | Send one synthetic digest to verify Gmail SMTP. No fetch, no scoring. |
 | `uv run python -m phd_scout` | **Real run:** fetch → dedup → score new → email matches → update `seen.json`. |
 
+Every flag above also takes `--source NAME` (repeatable, case-insensitive) to run just some
+boards, e.g. `--dry-run --source euraxess --source "eth zurich"`. Boards: Nature Careers,
+EURAXESS, jobs.ac.uk, ETH Zurich, ELLIS, Inria, AcademicTransfer, FindAPhD (blocked; only
+checks whether it still is).
+
 A local run uses a **local** `seen.json` at the repo root, completely independent from the CI
-cache (see §6) — running locally never touches or syncs CI state.
+cache (see §6) — running locally never touches or syncs CI state. `--dry-run`, `--score` and
+`--preview` read it but never write it. A stale or missing local `seen.json` makes every
+listing look new, so the first local run is slow (hundreds of detail pages) and `--score`
+should always be used with `--limit`.
+
+**Comparing scoring models** (the default is Haiku; Sonnet is the quality swap): score the same
+sample with each and compare which listings come out `SURFACE`:
+
+```shell
+uv run python -m phd_scout --score --limit 30 > sonnet.txt
+uv run python -m phd_scout --score --limit 30 --model claude-haiku-5-5 > haiku.txt
+```
+
+The sample is the same as long as nothing new was posted between the two runs. To switch,
+change `SCORING_MODEL` in `phd_scout/scoring.py`.
 
 ## 4. The scheduled workflow
 
@@ -92,9 +111,17 @@ gh run view <run-id> --log | grep -i listing   # e.g. the "N listings found" lin
 
 ## 6. State management (dedup)
 
-`seen.json` (the set of already-seen listing IDs) is **gitignored** and lives in the **GitHub
-Actions cache**, not in the repo — this keeps the public repo a clean tool with no personal
-search data. It is written only on a clean pass, so a failed run never corrupts it.
+`seen.json` is **gitignored** and lives in the **GitHub Actions cache**, not in the repo — this
+keeps the public repo a clean tool with no personal search data. It holds
+`{"seen": [ids...], "failures": {id: attempts}}` (an older plain-array file still loads):
+
+- A listing becomes **seen** only after a final outcome: it was scored (matched or not), or a
+  fetcher's prefilter skipped it (e.g. an Inria internship).
+- A listing whose scoring **failed** (API error, refusal, malformed answer) is retried on the
+  next runs; after 3 failures it is given up on and logged.
+- Listings over the per-run scoring cap (150) are left untouched and scored on a later run.
+- The file is written only on a clean pass (email sent or nothing to send), so a failed run
+  never corrupts it.
 
 The cache is opaque, so every run also publishes `seen.json` as a downloadable artifact:
 
@@ -112,7 +139,11 @@ gh run download <run-id> -n seen-json   # fetch the state snapshot for a run
 ## 7. Updating the search
 
 Edit `profile.md` (rubric, axes, §3 thresholds, §6b position types, §7 geography, §8 known
-labs — all defined there, not in code), then **re-upload the secret** so CI picks it up:
+labs — all defined there, not in code). The search **keywords** for keyword-driven boards
+(jobs.ac.uk, AcademicTransfer) live in its optional `## Search config` section as a JSON
+block — see `profile.template.md`. That section is stripped before the profile is sent to the
+model; without it the code falls back to generic defaults. Then **re-upload the secret** so CI
+picks it up:
 
 ```shell
 gh secret set PROFILE_MD < profile.md
@@ -129,6 +160,13 @@ gh secret set PROFILE_MD < profile.md
   logged and skipped, so a failed run is never caused by one bad listing.
 - **CI scoring seems out of date.** You edited `profile.md` but didn't re-upload `PROFILE_MD`
   (§2).
-- **A source returns nothing.** A dead/blocked source (e.g. FindAPhD is Cloudflare-blocked) is
-  logged and skipped by design — it never crashes the run. The digest email nudges a manual
-  FindAPhD check.
+- **"⚠ source problems" in the subject / a "Source health" section.** A board errored or
+  returned nothing, or most scoring calls failed. This email is sent even when there are no
+  matches, so a broken run never looks like a quiet day. One bad day is usually a transient
+  network problem — nothing is lost, since unscored listings are retried. If the same board
+  stays broken for several runs, its page layout probably changed: reproduce locally with
+  `uv run python -m phd_scout --dry-run --source NAME` and fix that fetcher. Notes (one
+  keyword's request failed, a page cap hit) only appear when an email goes out anyway.
+- **Blocked boards.** FindAPhD and Academic Positions are Cloudflare-blocked and never crawled;
+  every digest links them for a manual check. AcademicTransfer is only partially covered (its
+  pages show 10 results per query; full access needs their API).

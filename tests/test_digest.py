@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date
 
 from phd_scout import digest
-from phd_scout.sources import FINDAPHD_SEARCH
+from phd_scout.sources import FINDAPHD_SEARCH, MANUAL_CHECK_LINKS, SourceReport
 
 
 def _rec(**overrides) -> dict:
@@ -87,3 +87,46 @@ def test_format_digest_empty_still_carries_reminder() -> None:
     assert subject == "PhD Scout — 0 new matches — 2026-06-30"
     assert FINDAPHD_SEARCH in text
     assert FINDAPHD_SEARCH in html
+
+
+def test_format_digest_lists_every_manual_check_board() -> None:
+    _, text, html = digest.format_digest([])
+    for url in MANUAL_CHECK_LINKS.values():
+        assert url in text
+    assert "Academic Positions" in html
+
+
+def test_health_issues_splits_alerts_from_notes() -> None:
+    reports = [
+        SourceReport("Good", "ok", 10, 2, warnings=["page cap hit"]),
+        SourceReport("Broken", "error", detail="unreachable"),
+        SourceReport("Quiet", "empty", detail="returned no listings"),
+        SourceReport("FindAPhD", "manual", detail="not crawlable"),
+    ]
+    alerts, notes = digest.health_issues(reports, score_failed=1, score_attempted=10)
+    assert alerts == [
+        "Broken: error — unreachable",
+        "Quiet: empty — returned no listings",
+    ]
+    # Warnings and a minority of scoring failures are notes, not alerts.
+    assert "Good: page cap hit" in notes
+    assert any("Scoring: 1/10" in n for n in notes)
+    # Manual (blocked-by-design) sources never raise anything.
+    assert not any("FindAPhD" in x for x in alerts + notes)
+
+
+def test_health_issues_alerts_when_most_scoring_fails() -> None:
+    alerts, _ = digest.health_issues([], score_failed=5, score_attempted=8)
+    assert any("Scoring: 5/8" in a for a in alerts)
+
+
+def test_format_digest_health_section_and_subject_flag() -> None:
+    subject, text, html = digest.format_digest(
+        [], today=date(2026, 12, 13), alerts=["EURAXESS: error — x"], notes=["n1"]
+    )
+    assert subject == "PhD Scout — 0 new matches — 2026-12-13 — ⚠ source problems"
+    assert "EURAXESS: error — x" in text and "n1" in text
+    assert "EURAXESS: error — x" in html
+    # No problems → no health section at all.
+    _, quiet_text, _ = digest.format_digest([])
+    assert "Source health" not in quiet_text

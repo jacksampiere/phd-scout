@@ -70,8 +70,8 @@ exhibits any form listed above.
 
 **Surface a listing to the digest if any of:**
 
-- _[Set your thresholds here. Example: A ≥ 3 and B ≥ 2, or A ≥ 4 regardless, or B ≥ 4
-  with any relevant domain angle.]_
+- _[Set your thresholds here, mirrored in `scoring.decide_surface`. Default: A ≥ 3, or
+  B ≥ 4 with any relevant domain angle. B otherwise only ranks and annotates.]_
 
 Each surfaced listing should include: both scores, a one-to-two-sentence justification,
 and which form(s) of your criterion it hits.
@@ -132,3 +132,16 @@ appear but tags them `[KNOWN]`._
 >
 > - YYYY-MM-DD: initial profile.
 > - (add: "downweighted [topic] — too many false positives")
+
+---
+
+## Search config
+
+> Read by the fetchers, not the scorer (this section is stripped before the profile
+> is sent to the model). `keywords` are the search terms for keyword-driven boards
+> (jobs.ac.uk, AcademicTransfer — the first 5 are used there). Other boards are
+> fetched broadly and filtered by scoring. Keep it a valid JSON block.
+
+```json
+{"keywords": ["machine learning", "[your field]", "[a method you care about]"]}
+```

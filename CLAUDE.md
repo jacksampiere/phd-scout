@@ -30,36 +30,38 @@ uv sync && source .venv/bin/activate
 ```
 phd_scout/
 ├── __init__.py
-├── __main__.py        # entrypoint: python -m phd_scout [--dry-run]
-├── sources.py         # one fetcher per job board → normalized listings
+├── __main__.py        # entrypoint + pipeline: python -m phd_scout [--dry-run|--score|--preview]
+├── profile.py         # profile.md → scoring rubric + "## Search config" (keywords)
+├── sources.py         # one fetcher per job board → normalized listings + health report
 ├── scoring.py         # Claude API scoring against profile.md
-├── state.py           # seen.json read/write + dedup
-└── digest.py          # email formatting + Gmail SMTP send
-tests/                 # mirror source: test_scoring.py, test_state.py, ...
+├── state.py           # seen.json: seen ids + failure retry counts
+└── digest.py          # email formatting (+ source-health section) + Gmail SMTP send
+tests/                 # mirror source: test_sources.py, test_state.py, test_main.py, ...
 .github/workflows/
-├── ci.yml             # existing: ruff + pytest on push/PR
-└── daily.yml          # new: scheduled monitor run
-profile.md             # scoring rubric — GITIGNORED (personal)
+├── ci.yml             # ruff + pytest on push/PR
+└── daily.yml          # scheduled monitor run
+profile.md             # scoring rubric + private search keywords — GITIGNORED (personal)
 profile.template.md    # sanitized committed example
-seen.json              # auto-updated state, committed back by daily.yml
+seen.json              # dedup state — GITIGNORED; lives in the Actions cache (+ run artifact)
 ```
 
 ## What this is — the rolling monitor
 
-**Rolling monitor** (the whole project) — `daily.yml` runs `python -m phd_scout`, which
-fetches new listings, scores them against `profile.md`, and emails a digest of matches.
-Zero action required from the user beyond reading. Note the monitor already surfaces *labs*,
-not just positions: per profile §6b a postdoc/RA listing counts as an active-lab signal for
-cold outreach.
+`daily.yml` runs `python -m phd_scout`, which fetches new listings, scores them against `profile.md`, and emails a digest of matches. Zero action required from the user beyond reading. Note the monitor already surfaces *labs*, not just positions: per profile §6b a postdoc/RA listing counts as an active-lab signal for cold outreach.
 
 ## Decisions (don't relitigate without reason)
 
 - **Hosting / scheduling:** GitHub Actions cron (`daily.yml`). No server. Mirror the `setup-uv`
   pattern from `ci.yml` for consistency.
 - **Email out:** Gmail SMTP via app password (requires 2FA), stored as a GitHub Actions secret.
-- **Scoring model:** default `claude-sonnet-4-6` (low daily volume, quality > per-call cost) in
-  one config constant; `claude-haiku-4-5-20251001` is the one-line cost swap.
-- **State:** committed `seen.json`; `daily.yml` needs `contents: write` to push it back.
+- **Scoring model:** default `claude-haiku-5-5` at low effort, in one config constant
+  (`scoring.SCORING_MODEL`). `claude-sonnet-5-5` is the one-line quality swap (~20x pricier) — compare with
+  `--score --model` before switching.
+- **State:** `seen.json` is NOT committed — it lives in the Actions cache (rotating key) and is
+  uploaded as a run artifact. A listing becomes seen only after a final outcome (scored, or
+  skipped by a fetcher prefilter); scoring failures are retried up to 3 times.
+- **Search terms** are private: `profile.md` `## Search config` JSON (stripped before scoring).
+  Public code carries only generic defaults.
 - **Deps:** add via `uv add` — `requests`, `feedparser`, `anthropic` (runtime); `python-dotenv`
   already present. No `requirements.txt`.
 
@@ -74,11 +76,14 @@ cold outreach.
 Don't trust hardcoded feed URLs. For each candidate source (FindAPhD, EURAXESS, jobs.ac.uk,
 Nature Careers, others), verify the current feed format live, confirm it parses, and adapt —
 prefer official RSS/APIs over scraping. A dead/blocked source logs and is skipped; it never
-crashes the run. EURAXESS has had a structured API worth checking.
+crashes the run; `fetch_all` reports it in the digest's "Source health" section. Per-board
+quirks (pagination, filters, blocks) are recorded in the `sources.py` module docstring —
+update it when re-verifying.
 
 ## Scoring contract
 
-`profile.md` defines the rubric. Implement scoring as: send full `profile.md` + listing
+`profile.md` defines the rubric. Implement scoring as: send `profile.md` (minus its
+`## Search config` section) + listing
 text to the model, get structured JSON `{domain_fit, robustness, robustness_forms, justification,
 surface}`, parse robustly (strip fences; skip-not-crash on malformed output). Mirror the §3
 threshold logic in `scoring.py` but keep it a one-place edit.

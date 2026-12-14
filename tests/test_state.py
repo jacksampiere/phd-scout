@@ -1,35 +1,45 @@
-"""Offline tests for seen.json state — dedup and round-trip, using tmp_path.
+"""Offline tests for seen.json state — load/save, dedup, and outcome recording.
 
-No mocking: these hit a real (temporary) file on disk, exercising the same
-read/write path the digest and daily.yml use.
+No mocking: file tests hit a real (temporary) file on disk via tmp_path.
 """
 
 from __future__ import annotations
 
+import json
+
 from phd_scout import state
 
 
-def test_load_seen_missing_file_is_empty(tmp_path) -> None:
-    assert state.load_seen(tmp_path / "does-not-exist.json") == set()
+def test_load_state_missing_file_is_empty(tmp_path) -> None:
+    st = state.load_state(tmp_path / "does-not-exist.json")
+    assert st.seen == set() and st.failures == {}
 
 
-def test_load_seen_malformed_file_degrades_to_empty(tmp_path) -> None:
+def test_load_state_malformed_file_degrades_to_empty(tmp_path) -> None:
     bad = tmp_path / "seen.json"
     bad.write_text("{ this is not valid json", encoding="utf-8")
     # A corrupt state file must not crash the run — worst case a duplicate send.
-    assert state.load_seen(bad) == set()
+    assert state.load_state(bad).seen == set()
 
-    not_a_list = tmp_path / "obj.json"
-    not_a_list.write_text('{"seen": ["a"]}', encoding="utf-8")
-    assert state.load_seen(not_a_list) == set()
+    wrong_shape = tmp_path / "obj.json"
+    wrong_shape.write_text('{"seen": "not-a-list"}', encoding="utf-8")
+    assert state.load_state(wrong_shape).seen == set()
+
+
+def test_load_state_reads_legacy_array_format(tmp_path) -> None:
+    legacy = tmp_path / "seen.json"
+    legacy.write_text('["a", "b"]', encoding="utf-8")
+    st = state.load_state(legacy)
+    assert st.seen == {"a", "b"} and st.failures == {}
 
 
 def test_save_then_load_round_trips(tmp_path) -> None:
     path = tmp_path / "seen.json"
-    state.save_seen({"b", "a", "c"}, path)
-    # Persisted as a sorted array for stable, diff-friendly commits.
-    assert path.read_text(encoding="utf-8").startswith("[")
-    assert state.load_seen(path) == {"a", "b", "c"}
+    state.save_state(state.State(seen={"b", "a"}, failures={"x": 2}), path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload == {"seen": ["a", "b"], "failures": {"x": 2}}  # sorted, stable
+    st = state.load_state(path)
+    assert st.seen == {"a", "b"} and st.failures == {"x": 2}
 
 
 def test_filter_unseen_drops_known_within_batch_and_idless() -> None:
@@ -45,9 +55,30 @@ def test_filter_unseen_drops_known_within_batch_and_idless() -> None:
     assert [x["id"] for x in fresh] == ["new-1", "new-2"]
 
 
-def test_mark_seen_adds_ids_without_mutating_input() -> None:
-    seen = {"old"}
-    listings = [{"id": "new-1"}, {"id": "new-2"}, {"title": "idless"}]
-    updated = state.mark_seen(seen, listings)
-    assert updated == {"old", "new-1", "new-2"}
-    assert seen == {"old"}  # original set left untouched
+def test_record_outcomes_marks_done_seen_and_counts_failures() -> None:
+    before = state.State(seen={"old"}, failures={"retry-me": 1})
+    after = state.record_outcomes(
+        before, done_ids=["scored", "retry-me"], failed_ids=["flaky"]
+    )
+    assert after.seen == {"old", "scored", "retry-me"}
+    # A listing that finally scored has its failure count cleared.
+    assert after.failures == {"flaky": 1}
+    # A failed listing is NOT seen, so the next run retries it.
+    assert "flaky" not in after.seen
+    # Input state is left untouched.
+    assert before.seen == {"old"} and before.failures == {"retry-me": 1}
+
+
+def test_record_outcomes_gives_up_after_max_attempts() -> None:
+    st = state.State()
+    for _ in range(state.MAX_ATTEMPTS - 1):
+        st = state.record_outcomes(st, [], ["bad"])
+        assert "bad" not in st.seen
+    st = state.record_outcomes(st, [], ["bad"])
+    assert "bad" in st.seen and "bad" not in st.failures
+
+
+def test_record_outcomes_leaves_unattempted_ids_alone() -> None:
+    # Listings deferred by the scoring cap are in neither list → untouched.
+    st = state.record_outcomes(state.State(failures={"waiting": 1}), [], [])
+    assert st.failures == {"waiting": 1} and st.seen == set()

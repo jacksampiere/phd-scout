@@ -12,7 +12,7 @@ concurrency:
 jobs:
   digest:
     runs-on: ubuntu-latest    # GitHub-hosted throwaway VM; free for public repos
-    timeout-minutes: 20       # cap a hung source/API call
+    timeout-minutes: 30       # cap a hung source/API call (first run after adding boards is longest)
     steps:
       - uses: actions/checkout@v4
 

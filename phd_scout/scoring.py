@@ -17,7 +17,9 @@ response can't crash a run.
 
 We deliberately use prompt-and-parse rather than the API's structured-outputs
 mode: the rubric is sent as-is and the parser tolerates fences/garbage, matching
-the locked scoring contract.
+the locked scoring contract. A refusal or a response cut off at ``max_tokens`` is
+treated like malformed output: that listing fails (and is retried next run, see
+``state.record_outcomes``) without affecting the rest.
 """
 
 from __future__ import annotations
@@ -28,6 +30,8 @@ import re
 from pathlib import Path
 
 import anthropic
+
+from phd_scout import profile
 
 logger = logging.getLogger(__name__)
 
@@ -44,10 +48,15 @@ class FatalScoringError(RuntimeError):
 
 # --- Config (edit here) ----------------------------------------------------
 
-# Default scoring model. Swap to "claude-haiku-4-5" for the cheap path.
-SCORING_MODEL = "claude-sonnet-4-6"
-MAX_TOKENS = 2048
-PROFILE_PATH = Path(__file__).resolve().parent.parent / "profile.md"
+# Default scoring model. "claude-sonnet-5-5" is the higher-quality swap — compare with
+# `--score --model ...` before switching.
+SCORING_MODEL = "claude-haiku-5-5"
+# Low reasoning effort: this is a short classification against a fixed rubric.
+EFFORT = "low"
+# Headroom for the model's (adaptive) thinking plus the ~300-token JSON answer,
+# so the answer is never cut off. Only tokens actually generated are billed.
+MAX_TOKENS = 8000
+PROFILE_PATH = profile.PROFILE_PATH
 
 # Fields the model must return (justification + the two axes + context).
 _REQUIRED_FIELDS = ("domain_fit", "robustness", "robustness_forms", "justification")
@@ -102,8 +111,8 @@ this JSON shape and nothing else:
 
 
 def load_profile(path: Path | str = PROFILE_PATH) -> str:
-    """Read the scoring rubric (profile.md)."""
-    return Path(path).read_text(encoding="utf-8")
+    """Read the scoring rubric: profile.md minus its ``## Search config``."""
+    return profile.rubric(profile.load_profile_text(path))
 
 
 def get_client() -> anthropic.Anthropic:
@@ -118,13 +127,12 @@ def decide_surface(domain_fit: int, robustness: int, in_core_domain: bool) -> bo
     """Mirror profile.md §3 surfacing thresholds. Edit here to retune in code.
 
     Surface if any of:
-      - A >= 3 and B >= 2 (the sweet spot), or
-      - A >= 4 (strong domain fit, surface regardless), or
+      - A >= 3 (good domain fit), or
       - B >= 4 and in the core domain (novel robustness form to learn from).
+
+    B (robustness) is otherwise display/sort-only.
     """
-    if domain_fit >= 3 and robustness >= 2:
-        return True
-    if domain_fit >= 4:
+    if domain_fit >= 3:
         return True
     if robustness >= 4 and in_core_domain:
         return True
@@ -238,6 +246,7 @@ def score_listing(
     listing: dict,
     profile_text: str,
     client: anthropic.Anthropic,
+    model: str | None = None,
 ) -> dict | None:
     """Score one listing. Returns the listing merged with scores, or None on failure.
 
@@ -253,8 +262,9 @@ def score_listing(
     ]
     try:
         resp = client.messages.create(
-            model=SCORING_MODEL,
+            model=model or SCORING_MODEL,
             max_tokens=MAX_TOKENS,
+            output_config={"effort": EFFORT},
             system=system,
             messages=[{"role": "user", "content": _listing_block(listing)}],
         )
@@ -263,6 +273,11 @@ def score_listing(
         logger.warning("scoring: API error for %s: %s", listing.get("id"), exc)
         return None
 
+    if resp.stop_reason in ("refusal", "max_tokens"):
+        logger.warning(
+            "scoring: %s for %s; skipping", resp.stop_reason, listing.get("id")
+        )
+        return None
     text = next((b.text for b in resp.content if b.type == "text"), None)
     parsed = parse_response(text)
     if parsed is None:
@@ -285,15 +300,19 @@ def score_listings(
     listings: list[dict],
     profile_text: str | None = None,
     client: anthropic.Anthropic | None = None,
+    model: str | None = None,
 ) -> list[dict]:
-    """Score many listings, skipping any that fail. Returns scored records."""
+    """Score many listings, skipping any that fail. Returns scored records.
+
+    Callers find the failures as the input ids missing from the output.
+    """
     if profile_text is None:
         profile_text = load_profile()
     if client is None:
         client = get_client()
     scored: list[dict] = []
     for listing in listings:
-        record = score_listing(listing, profile_text, client)
+        record = score_listing(listing, profile_text, client, model)
         if record is not None:
             scored.append(record)
     return scored

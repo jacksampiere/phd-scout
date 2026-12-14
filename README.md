@@ -8,6 +8,11 @@ Automated scouting for PhD opportunities — built to surface positions and labs
 boards, scores each against a research-interest rubric using the Claude API, and emails a short digest of only the matches — each with its scores, a one-line justification, and which
 robustness property it exhibits. New listings only; nothing already seen.
 
+Boards crawled: EURAXESS (PhD-level), jobs.ac.uk, Nature Careers, ETH Zurich, ELLIS, Inria, and
+AcademicTransfer (partial). FindAPhD and Academic Positions block automated access, so each
+digest links them for a manual check. If a board breaks, the digest says so in a "Source
+health" section instead of silently going quiet.
+
 ## How it works
 
 ```

@@ -27,16 +27,15 @@ class _FakeAPIError(Exception):
         self.status_code = status_code
 
 
-def test_decide_surface_covers_all_three_section3_rules() -> None:
-    # Rule 1 — the sweet spot: A>=3 and B>=2.
-    assert scoring.decide_surface(domain_fit=3, robustness=2, in_core_domain=False)
-    # Rule 2 — strong domain fit surfaces regardless of robustness: A>=4.
-    assert scoring.decide_surface(domain_fit=4, robustness=0, in_core_domain=False)
-    # Rule 3 — novel robustness form worth learning from: B>=4 AND in core domain.
+def test_decide_surface_covers_both_section3_rules() -> None:
+    # Rule 1 — good domain fit: A>=3, whatever B is (B is display/sort-only here).
+    assert scoring.decide_surface(domain_fit=3, robustness=0, in_core_domain=False)
+    assert scoring.decide_surface(domain_fit=5, robustness=0, in_core_domain=False)
+    # Rule 2 — novel robustness form worth learning from: B>=4 AND in core domain.
     assert scoring.decide_surface(domain_fit=1, robustness=4, in_core_domain=True)
 
     # Clear skip — high robustness but OUTSIDE the core (biomedical) domain, so
-    # rule 3's gate blocks it and nothing else clears.
+    # rule 2's gate blocks it and nothing else clears.
     assert not scoring.decide_surface(domain_fit=2, robustness=4, in_core_domain=False)
     # Clear skip — nothing reaches any threshold.
     assert not scoring.decide_surface(domain_fit=1, robustness=1, in_core_domain=True)
