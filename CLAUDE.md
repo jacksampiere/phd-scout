@@ -68,7 +68,7 @@ seen.json              # dedup state — GITIGNORED; lives in the Actions cache 
 ## Hard rules
 
 - **`profile.md` is gitignored — never commit it.** Keep `profile.template.md` as the sanitized
-  public example, free of the owner's specific interests.
+  public example.
 - **No secrets in code or commits** — API key, Gmail address, app password → GitHub secrets only.
 
 ## Source verification

@@ -3,14 +3,10 @@ profile.md
 
 # Dedup state — lives in the Actions cache, not git
 seen.json
-seen.json.*
 
-# Local scratch: model-comparison outputs, drafts
+# Model comparison outputs
 sonnet.txt
 haiku.txt
-sonnet2.txt
-haiku2.txt
-update_prompt.md
 
 # Local agent preferences
 **/CLAUDE.local.md
